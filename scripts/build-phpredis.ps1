@@ -99,9 +99,12 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 $vsMajor = [int]($phpCompiler -replace '^vs', '')
 $installHelp = "Install Visual Studio $(if ($vsMajor -eq 17) { '2022' } else { $vsMajor }) Build Tools with the C++ build tools and a Windows SDK (see README.md, 'Build tools'), then run the build again."
 if (-not (Test-Path -LiteralPath $vswhere)) { throw "Visual Studio Build Tools not found (no vswhere.exe). $installHelp" }
-$vsPath = & $vswhere -nologo -products * -version "[$vsMajor,$($vsMajor + 1))" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
-if (-not $vsPath) { throw "No Visual Studio $vsMajor.x with the C++ x64 build tools found. $installHelp" }
-$vsVersion = & $vswhere -nologo -products * -path $vsPath -property catalog_productDisplayVersion
+# One query for path and version: vswhere's -path cannot be combined with -products.
+$vsList = (& $vswhere -nologo -utf8 -products * -version "[$vsMajor,$($vsMajor + 1))" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | Out-String) | ConvertFrom-Json
+$vsInfo = @($vsList)[0]
+if (-not $vsInfo -or -not $vsInfo.installationPath) { throw "No Visual Studio $vsMajor.x with the C++ x64 build tools found. $installHelp" }
+$vsPath = $vsInfo.installationPath
+$vsVersion = if ($vsInfo.catalog -and $vsInfo.catalog.productDisplayVersion) { "$($vsInfo.catalog.productDisplayVersion) ($($vsInfo.installationVersion))" } else { "$($vsInfo.installationVersion)" }
 $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
 $probeBat = Join-Path $env:TEMP "phpredis-vsprobe-$PID.bat"
 Set-Content -LiteralPath $probeBat -Encoding ASCII -Value @(
@@ -307,7 +310,8 @@ foreach ($fl in $Flavour) {
     Invoke-SdkTask $task (Join-Path $logs 'redis.log')
     $redisDll = Get-ChildItem -LiteralPath (Join-Path $fd 'redis') -Recurse -Filter 'php_redis.dll' | Select-Object -First 1
     if (-not $redisDll) { throw "php_redis.dll was not built; see $logs\redis.log" }
-    foreach ($w in Select-String -LiteralPath (Join-Path $logs 'redis.log') -Pattern 'WARNING' -SimpleMatch) { Write-Warning "configure: $($w.Line.Trim())" }
+    # Only configure's own 'WARNING: ...' lines; compiler warnings (lower-case 'warning Cnnnn') stay in the log.
+    foreach ($w in Select-String -LiteralPath (Join-Path $logs 'redis.log') -Pattern '^\s*WARNING\b' -CaseSensitive) { Write-Warning "configure: $($w.Line.Trim())" }
 
     # Imports: zstd and lz4 must be inside the DLL, and it must use this flavour's PHP.
     $imports = @(Get-Content -LiteralPath (Join-Path $fd 'redis\imports.txt') | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\S+\.dll$' })
