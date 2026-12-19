@@ -1,0 +1,63 @@
+--- a/config.w32
++++ b/config.w32
+@@ -3,6 +3,9 @@
+ ARG_ENABLE("redis", "whether to enable redis support", "no");
+ ARG_ENABLE("redis-session", "whether to enable sessions", "yes");
+ ARG_ENABLE("redis-igbinary", "whether to enable igbinary serializer support", "no");
++ARG_ENABLE("redis-lzf", "whether to enable lzf compression (bundled liblzf)", "no");
++ARG_ENABLE("redis-lz4", "whether to enable lz4 compression (lz4.c, lz4hc.c and their headers copied into liblz4\\)", "no");
++ARG_ENABLE("redis-zstd", "whether to enable zstd compression (zstd.h and libzstd_a.lib or libzstd.lib from --with-php-build)", "no");
+ 
+ if (PHP_REDIS != "no") {
+ 	var sources = "redis.c redis_commands.c library.c redis_session.c redis_array.c redis_array_impl.c redis_cluster.c cluster_library.c redis_sentinel.c sentinel_library.c backoff.c";
+@@ -15,13 +18,48 @@
+ 	if (PHP_REDIS_IGBINARY != "no") {
+ 		if (CHECK_HEADER_ADD_INCLUDE("igbinary.h", "CFLAGS_REDIS", configure_module_dirname + "\\..\\igbinary")) {
+ 
+-			ADD_EXTENSION_DEP("redis", "igbinary");
+ 			AC_DEFINE("HAVE_REDIS_IGBINARY", 1);
++			// library.c includes "igbinary/igbinary.h": make the folder that
++			// holds igbinary\ an include path, and import igbinary's functions
++			// from php_igbinary.dll instead of declaring them as exports.
++			ADD_FLAG("CFLAGS_REDIS", "/I " + configure_module_dirname + "\\.. /D COMPILE_DL_IGBINARY");
++			if (typeof(PHP_IGBINARY) != "undefined") {
++				ADD_EXTENSION_DEP("redis", "igbinary");
++			} else {
++				// phpize build of redis alone: igbinary was built before and
++				// isn't part of this configure run, so ADD_EXTENSION_DEP() would
++				// not see it. Link its import library (copied into the devel
++				// pack's lib folder) directly.
++				ADD_FLAG("LIBS_REDIS", "php_igbinary.lib");
++			}
+ 		} else {
+ 			WARNING("redis igbinary support not enabled");
+ 		}
+ 	}
++
++	if (PHP_REDIS_ZSTD != "no") {
++		if (CHECK_HEADER_ADD_INCLUDE("zstd.h", "CFLAGS_REDIS", PHP_PHP_BUILD + "\\include") &&
++			CHECK_LIB("libzstd_a.lib;libzstd.lib", "redis", PHP_PHP_BUILD + "\\lib")) {
++			ADD_FLAG("CFLAGS_REDIS", "/D HAVE_REDIS_ZSTD=1");
++		} else {
++			ERROR("redis zstd support: zstd.h or libzstd_a.lib not found under " + PHP_PHP_BUILD);
++		}
++	}
++
+ 	EXTENSION("redis", sources);
+ 
+-}
++	if (PHP_REDIS_LZF != "no") {
++		ADD_SOURCES(configure_module_dirname + "\\liblzf", "lzf_c.c lzf_d.c", "redis");
++		ADD_FLAG("CFLAGS_REDIS", "/I " + configure_module_dirname + "\\liblzf /D HAVE_REDIS_LZF=1");
++	}
+ 
++	if (PHP_REDIS_LZ4 != "no") {
++		if (FSO.FileExists(configure_module_dirname + "\\liblz4\\lz4.c") &&
++			FSO.FileExists(configure_module_dirname + "\\liblz4\\lz4hc.c")) {
++			ADD_SOURCES(configure_module_dirname + "\\liblz4", "lz4.c lz4hc.c", "redis");
++			ADD_FLAG("CFLAGS_REDIS", "/I " + configure_module_dirname + "\\liblz4 /D HAVE_REDIS_LZ4=1");
++		} else {
++			ERROR("redis lz4 support: copy lz4.c, lz4.h, lz4hc.c and lz4hc.h from lz4's lib folder into " + configure_module_dirname + "\\liblz4");
++		}
++	}
++}

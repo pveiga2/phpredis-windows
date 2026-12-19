@@ -1,0 +1,2 @@
+# Build output goes to <workspace>\work and <workspace>\_cache, outside this checkout.
+*.part

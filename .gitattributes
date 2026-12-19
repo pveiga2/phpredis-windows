@@ -1,0 +1,8 @@
+# Patches carry the exact bytes (CRLF) of the file they change: never convert.
+*.patch -text
+*.bat   text eol=crlf
+*.ps1   text eol=crlf
+*.php   text eol=lf
+*.md    text eol=lf
+*.lock  text eol=lf
+*.sha256 text eol=lf
