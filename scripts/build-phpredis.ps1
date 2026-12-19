@@ -271,11 +271,15 @@ foreach ($fl in $Flavour) {
     $phpize = Join-Path $fd 'devel\phpize.bat'
     $deps = Join-Path $fd 'deps'
     # /Brepro: no time stamps in the objects and DLLs, so a rebuild of the same
-    # inputs in the same folder gives the same bytes.
+    # inputs in the same folder gives the same bytes. Passed in _CL_ / _LINK_,
+    # not CL / LINK: PHP's Makefile has a macro LINK=link.exe, and nmake puts
+    # it into the environment, where link.exe would read it as an input file.
     $common = @(
         '@echo off',
-        'set CL=/Brepro',
-        'set LINK=/Brepro',
+        'set CL=',
+        'set LINK=',
+        'set _CL_=/Brepro',
+        'set _LINK_=/Brepro',
         'cd /d "%~dp0"'
     )
 
