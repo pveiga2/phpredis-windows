@@ -89,6 +89,7 @@ extension=redis
 Two PHP scripts in `tests/` check the DLLs against a running Redis. Both are laid out for the local test PHP in `E:\redis_build\php` (PHP in `php-8.5.14-nts-Win32-vs17-x64\`, results in `logs\`).
 
 - `redis-test.php`: interactive page, copied to `E:\redis_build\php\www\` and served with `php -S 127.0.0.1:8085`. It checks Laravel cache behaviour (get/put, TTL, counters, locks, transactions, sets, SCAN, sessions) and benchmarks php/igbinary with no compression, LZF, LZ4 and Zstd. It can also benchmark copies of real keys from another database without changing them. It writes only `rbtest:*` keys in a test database (default 15) and deletes them afterwards. Each run is saved to `logs\redis-test\` with sizes and timings only.
+- `local-php\`: the local test PHP setup. `php.ini` goes into the PHP folder; it is `php.ini-production` with Laravel extensions, OPcache, UTC, errors to `logs\php-errors.log`, and our two DLLs loaded by full path from the build's `dist` folder. `serve-phpinfo.bat` goes into `E:\redis_build\php\` and `index.php` (phpinfo) into `www\`.
 - `loadtest.php`: high-demand CLI test, copied to `E:\redis_build\php\bench\`. It starts its own temporary `redis-server.exe` on 127.0.0.1:6399 with no persistence, and refuses to run if that port is in use. It runs parallel `php.exe` workers and shuts that Redis down at the end. Results go to `logs\loadtest\`. Options: `--quick`, `--only=3,11`, `--port=`, `--redis-dir=`.
 
 ## Updating
