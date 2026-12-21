@@ -26,6 +26,14 @@ The PHP License 3.01 asks binary redistributions to carry this line:
 > This product includes PHP software, freely available from
 > <http://www.php.net/software/>.
 
+## No warranty
+
+These DLLs are provided "as is", without warranties or conditions of any kind, and without
+liability for any damage they cause (sections 7 and 8 of the Apache License 2.0, and the
+disclaimers in each licence above). No claim is made that they are suitable for production
+or any other particular use; whether and where you use them is your decision and your
+responsibility.
+
 ## Names and trademarks
 
 This is an independent build. It is not made, endorsed or supported by the PhpRedis,

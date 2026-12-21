@@ -39,7 +39,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Workspace) { $Workspace = [IO.Path]::GetFullPath((Join-Path $repoRoot '..')) }
@@ -365,7 +365,20 @@ foreach ($fl in $Flavour) {
         "Built: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC"
     )
     $zip = Join-Path $dist "$name.zip"
-    Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip
+    # The zip holds the folder itself, so unpacking it gives <name>\php_redis.dll etc.:
+    # the same paths SHA256SUMS lists, and NTS and TS can be unpacked side by side.
+    # Written with .NET rather than Compress-Archive, which in Windows PowerShell 5.1
+    # stores 'licenses\x' with a backslash that other unzip tools keep in the name.
+    if (Test-Path -LiteralPath $zip) { Remove-Item -Force -LiteralPath $zip }
+    $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($f in Get-ChildItem -LiteralPath $pkg -Recurse -File | Sort-Object FullName) {
+            $entry = "$name/" + $f.FullName.Substring($pkg.Length + 1).Replace('\', '/')
+            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally {
+        $archive.Dispose()
+    }
     $results += [pscustomobject]@{ Flavour = $fl; Folder = $pkg; Zip = $zip }
 }
 

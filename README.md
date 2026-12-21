@@ -70,7 +70,7 @@ Each [release](https://github.com/pveiga2/phpredis-windows/releases) has:
 | `SHA256SUMS` | SHA-256 of both zips and every DLL in them |
 | `SHA256SUMS.sig` | The maintainer's SSH signature of `SHA256SUMS` |
 
-Each zip holds `php_redis.dll`, `php_igbinary.dll`, `php.ini-snippet.txt`,
+Each zip holds one folder, named like the zip, with `php_redis.dll`, `php_igbinary.dll`, `php.ini-snippet.txt`,
 `BUILDINFO.txt` (exact versions of everything used, including the compiler),
 `THIRD-PARTY-NOTICES.txt` and the licences in `licenses\`.
 
