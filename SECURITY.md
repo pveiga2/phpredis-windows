@@ -10,7 +10,7 @@ Only the [latest release](https://github.com/pveiga2/phpredis-windows/releases/l
 
 | Problem in | Report to |
 |---|---|
-| PhpRedis itself (`php_redis.dll` behaviour, its commands, sessions, serializers, compression) | Upstream [PhpRedis](https://github.com/phpredis/phpredis/security). This repository builds the official PECL source with one build-file patch and does not change its C code. |
+| PhpRedis itself (`php_redis.dll` behaviour, its commands, sessions, serializers, compression) | Upstream [PhpRedis](https://github.com/phpredis/phpredis/security). This repository builds the official release source from GitHub with one build-file patch and does not change its C code. |
 | igbinary itself | Upstream [igbinary](https://github.com/igbinary/igbinary/security). |
 | PHP itself | The [PHP project](https://github.com/php/php-src/security). |
 | The Windows build: the build script, the `config.w32` patch, the pinned inputs in `toolchain/`, the tests or the published files | This repository, as described below. |

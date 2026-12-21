@@ -1,10 +1,10 @@
 name: Manual Build
 
-# Builds php_redis.dll and php_igbinary.dll (NTS and TS) on a GitHub-hosted
-# Windows runner with scripts/build-phpredis.ps1 and the pinned inputs in
-# toolchain/phpredis.lock, exactly as a local build does. Then it tests both
-# flavours against the Redis for Windows release named below, and, with
-# "Publish" ticked, attests and publishes them as a release.
+# Builds php_redis.dll with and without igbinary, and php_igbinary.dll (NTS
+# and TS), on a GitHub-hosted Windows runner with scripts/build-phpredis.ps1
+# and the pinned inputs in toolchain/phpredis.lock, exactly as a local build
+# does. Then it tests all four zips against the Redis for Windows release named
+# below, and, with "Publish" ticked, attests and publishes them as a release.
 #
 # Started only by hand: Actions > Manual Build > Run workflow. Nothing here
 # runs on push, pull request or a schedule.
@@ -68,8 +68,9 @@ jobs:
         run: |
           $lock = Get-Content -LiteralPath toolchain/phpredis.lock
           $php = (($lock | Where-Object { $_ -match '^php\s' } | Select-Object -First 1) -split '\s+')[1]
-          $redis = (($lock | Where-Object { $_ -match '^file\s+redis\s' } | Select-Object -First 1) -split '\s+')[2] -replace '^redis-', '' -replace '\.tgz$', ''
-          $igbinary = (($lock | Where-Object { $_ -match '^file\s+igbinary\s' } | Select-Object -First 1) -split '\s+')[2] -replace '^igbinary-', '' -replace '\.tgz$', ''
+          # git <id> <url> <tag> <commit> <tree-sha256>: the tag is the version.
+          $redis = (($lock | Where-Object { $_ -match '^git\s+redis\s' } | Select-Object -First 1) -split '\s+')[3]
+          $igbinary = (($lock | Where-Object { $_ -match '^git\s+igbinary\s' } | Select-Object -First 1) -split '\s+')[3]
           if (-not $php -or -not $redis -or -not $igbinary) { throw 'Cannot read the php, redis and igbinary versions from toolchain/phpredis.lock' }
           # The DLLs load into any PHP of the same minor version, so the tag names
           # PhpRedis, the PHP minor version and a build number. The number goes up
@@ -89,7 +90,7 @@ jobs:
             $global:LASTEXITCODE = 0
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
-          "title=PhpRedis $redis with igbinary $igbinary for PHP $phpMinor x64 (NTS and TS), build $($tag -replace '^.*-r(?=\d+$)', 'r')" >> $env:GITHUB_OUTPUT
+          "title=PhpRedis $redis for PHP $phpMinor x64 (NTS and TS, with and without igbinary $igbinary), build $($tag -replace '^.*-r(?=\d+$)', 'r')" >> $env:GITHUB_OUTPUT
           Write-Host "Tag: $tag"
 
       - name: Build (scripts/build-phpredis.ps1)
@@ -113,7 +114,7 @@ jobs:
           if (-not $server) { throw "No redis-server.exe in $env:TEST_REDIS_ZIP" }
           "TEST_REDIS_SERVER=$($server.FullName)" >> $env:GITHUB_ENV
 
-      - name: Test both flavours against Redis (tests/smoke.php)
+      - name: Test every zip against Redis (tests/smoke.php)
         shell: pwsh
         run: |
           # A temporary Redis on a spare port, no persistence; stopped at the end.
@@ -126,15 +127,27 @@ jobs:
               try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', $port); $c.Close(); $up = $true } catch { }
             }
             if (-not $up) { throw "redis-server did not start on port $port" }
+            # Each package folder in dist (what its zip holds), with the official
+            # php.exe of its flavour, loading the DLLs from that folder.
+            $dist = Get-ChildItem -Path "$env:RUNNER_TEMP\ws\work\phpredis-*\dist" -Directory | Select-Object -First 1
+            $packages = @(Get-ChildItem -LiteralPath $dist.FullName -Directory | Sort-Object Name)
+            if ($packages.Count -ne 4) { throw "Expected 4 packages in dist, found $($packages.Count)" }
             $failed = @()
-            foreach ($fl in 'nts', 'ts') {
+            foreach ($pkg in $packages) {
+              if ($pkg.Name -notmatch '-(nts|ts)-vs\d+-x64$') { throw "Cannot tell the flavour of $($pkg.Name)" }
+              $fl = $Matches[1]
               $php = Get-ChildItem -Path "$env:RUNNER_TEMP\ws\work\phpredis-*\$fl\php\php.exe" | Select-Object -First 1
               if (-not $php) { throw "No $fl php.exe from the build" }
-              Write-Host "::group::$($fl.ToUpper()) against Redis $env:TEST_REDIS_VERSION"
-              & $php.FullName -n -d "extension_dir=$($php.DirectoryName)\ext" -d extension=igbinary -d extension=redis tests/smoke.php "--port=$port"
+              $igbinary = Join-Path $pkg.FullName 'php_igbinary.dll'
+              $phpArgs = @('-n', '-d', "extension_dir=$($php.DirectoryName)\ext")
+              if (Test-Path -LiteralPath $igbinary) { $phpArgs += '-d', "extension=$igbinary" }
+              $phpArgs += '-d', "extension=$(Join-Path $pkg.FullName 'php_redis.dll')", 'tests/smoke.php', "--port=$port"
+              if (-not (Test-Path -LiteralPath $igbinary)) { $phpArgs += '--no-igbinary' }
+              Write-Host "::group::$($pkg.Name) against Redis $env:TEST_REDIS_VERSION"
+              & $php.FullName @phpArgs
               $code = $LASTEXITCODE
               Write-Host '::endgroup::'
-              if ($code -ne 0) { $failed += $fl }
+              if ($code -ne 0) { $failed += $pkg.Name }
             }
             if ($failed) { throw "Smoke test failed for: $($failed -join ', ')" }
           } finally {
@@ -158,7 +171,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # GitHub build provenance for every file in SHA256SUMS (both zips and the DLLs
+  # GitHub build provenance for every file in SHA256SUMS (all zips and the DLLs
   # in them): proves each was built by this workflow from a given commit.
   # Check with `gh attestation verify <file> --repo <owner>/<repo>`.
   attest:
@@ -209,11 +222,11 @@ jobs:
             echo '> [!WARNING]'
             echo '> Provided "as is", without warranties or conditions of any kind, and without liability for any damage, as set out in sections 7 and 8 of the Apache License 2.0. No claim is made that these DLLs are suitable for production or any other particular use; whether and where you use them is your decision and responsibility. There is no support commitment.'
             echo
-            echo "Windows x64 builds of PhpRedis and igbinary for the official PHP for Windows, with igbinary and LZF, LZ4 and Zstd compression switched on."
+            echo "Windows x64 builds of PhpRedis for the official PHP for Windows, with LZF, LZ4 and Zstd compression switched on: one zip per flavour (NTS, TS) with igbinary, and one without it."
             echo
-            echo "- Built on a GitHub-hosted Windows runner by \`scripts/build-phpredis.ps1\` from commit \`$GITHUB_SHA\`, with every download pinned by SHA-256 in \`toolchain/phpredis.lock\`. Run: $SERVER_URL/$REPO/actions/runs/$RUN_ID (its log may be deleted later; the build provenance check below stays valid)."
-            echo "- Each flavour was loaded into the official php.exe of the same flavour and checked (\`scripts/selfcheck.php\`), then tested against Redis $TEST_REDIS_VERSION for Windows (\`tests/smoke.php\`): every serializer and compressor, locks, transactions and sessions."
-            echo "- \`php_igbinary.dll\` must be loaded before \`php_redis.dll\` (\`extension=igbinary\`, then \`extension=redis\`)."
+            echo "- Built on a GitHub-hosted Windows runner by \`scripts/build-phpredis.ps1\` from commit \`$GITHUB_SHA\`. PhpRedis, igbinary and liblzf come from their GitHub repositories at the commits pinned in \`toolchain/phpredis.lock\` (see Build details); every download is pinned by SHA-256. Run: $SERVER_URL/$REPO/actions/runs/$RUN_ID (its log may be deleted later; the build provenance check below stays valid)."
+            echo "- Each zip's DLLs were loaded into the official php.exe of the same flavour and checked (\`scripts/selfcheck.php\`), then tested against Redis $TEST_REDIS_VERSION for Windows (\`tests/smoke.php\`): every serializer and compressor, locks, transactions and sessions."
+            echo "- Zips with igbinary: \`php_igbinary.dll\` must be loaded before \`php_redis.dll\` (\`extension=igbinary\`, then \`extension=redis\`). Zips without igbinary need only \`extension=redis\`."
             echo
             echo '## Build details'
             for f in dist/*/BUILDINFO.txt; do
@@ -232,7 +245,7 @@ jobs:
             echo '## Verifying this release'
             echo
             echo '1. Hashes: download `SHA256SUMS` next to the zips and run `sha256sum -c --ignore-missing SHA256SUMS` (or compare `Get-FileHash <file>` in PowerShell with the list above).'
-            echo "2. Build provenance: \`gh attestation verify <file> --repo $REPO\` proves the file was built by this repository's Manual Build workflow. Works for both zips and the DLLs in them."
+            echo "2. Build provenance: \`gh attestation verify <file> --repo $REPO\` proves the file was built by this repository's Manual Build workflow. Works for every zip and the DLLs in them."
             echo "3. Maintainer signature, once \`SHA256SUMS.sig\` is attached:"
             echo
             echo '```'
