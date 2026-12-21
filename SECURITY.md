@@ -1,8 +1,10 @@
 # Security Policy
 
-## Supported versions
+## Versions and support
 
-Only the [latest release](https://github.com/pveiga2/phpredis-windows/releases/latest) is supported. A new release is built when PhpRedis, igbinary, LZ4 or Zstandard publish a security fix. Older releases get no fixes: update to the latest one.
+These builds come with no warranty, no liability and no support commitment (see the [README](README.md) and [LICENSE](LICENSE)). Reports are welcome and handled on a best-effort basis, with no promised response or fix time.
+
+Only the [latest release](https://github.com/pveiga2/phpredis-windows/releases/latest) is considered. The intention is to build a new release when PhpRedis, igbinary, LZ4 or Zstandard publish a security fix, but there is no guarantee of when or whether that happens. Older releases get no fixes.
 
 ## What to report where
 

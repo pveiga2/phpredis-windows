@@ -109,7 +109,7 @@ function compressions(): array
     }
     return $c;
 }
-/** Benchmark combinations: name => [serializer, compression, level]. php + none is today's production. */
+/** Benchmark combinations: name => [serializer, compression, level]. php + none is PhpRedis's default (the baseline). */
 function codecs(array $zstdLevels): array
 {
     $list = [];
@@ -604,7 +604,7 @@ if ($action === 'run' && !$fatal) {
             $b = rconnect($cfg, [Redis::OPT_SERIALIZER => Redis::SERIALIZER_PHP]);
             $v = $b->get($p . 'mismatch');
             return ['info', 'a value written with igbinary and read with the php serializer comes back as ' . (is_string($v) ? 'raw bytes' : var_export($v, true))
-                . '. Changing serializer or compression in production makes existing keys unreadable: clear the cache when switching.'];
+                . '. Changing serializer or compression on a running application makes existing keys unreadable: clear the cache when switching.'];
         });
     }
 
@@ -903,11 +903,11 @@ $sel = fn(string $name, string $cur, array $opts) => implode('', array_map(fn($o
 ?>
 <section>
  <h2>Benchmark: serializer × compression</h2>
- <p class="muted"><b><?= h($baseName) ?></b> is the baseline: it stores what PHP's serialize() makes, uncompressed, like production today.
+ <p class="muted"><b><?= h($baseName) ?></b> is the baseline: it stores what PHP's serialize() makes, uncompressed, which is PhpRedis's default.
   Stored size is what Redis keeps (STRLEN), so it is also the Redis memory and network traffic per value.
   Pack / unpack is client CPU only (serialize + compress, and back). Write / read is the full round trip through Redis.
   All times are the median of <?= h($cfg['iterations']) ?> runs; the benchmark took <?= h(sprintf('%.1f', $benchSeconds ?? 0)) ?> s.
-  Best value per payload in bold. Times on one PC with a local Redis are a guide, not production numbers; sizes carry over exactly.</p>
+  Best value per payload in bold. Times on one PC with a local Redis are a guide, not numbers for any other server; sizes carry over exactly.</p>
  <h3>All payloads together</h3>
  <table>
   <tr><th>Serializer + compression</th><th class="num">Stored size</th><th class="num">vs baseline</th><th class="num">Pack</th><th class="num">Unpack</th><th class="num">Write</th><th class="num">Read</th><th class="num">Read vs baseline</th></tr>

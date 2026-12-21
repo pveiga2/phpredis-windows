@@ -6,9 +6,19 @@ Builds of [PhpRedis](https://github.com/phpredis/phpredis) (`php_redis.dll`) and
 Zstd compression switched on**. They are tested against the Redis for Windows builds from
 [pveiga2/redis-windows](https://github.com/pveiga2/redis-windows).
 
-This is an independent build, not made or supported by the PhpRedis, igbinary or PHP
-projects. It builds their unchanged PECL source; the only patch is to PhpRedis's Windows
-build file, to switch the extra features on. Use it at your own risk (see [LICENSE](LICENSE)).
+> [!WARNING]
+> **No warranty, no liability, no claim of fitness for production.** These builds and
+> scripts are provided "as is", without warranties or conditions of any kind, and nobody
+> who contributed to them accepts liability for any damage they cause, as set out in
+> sections 7 and 8 of the [Apache License 2.0](LICENSE). Nothing in this repository says or
+> implies that the DLLs are suitable for production or any other particular use. The tests
+> described here are the maintainer's own checks, not a certification. Whether you use these
+> builds, and where, is your decision and your responsibility. There is no support
+> commitment.
+
+This is an independent build, not made, endorsed or supported by the PhpRedis, igbinary or
+PHP projects. It builds their unchanged PECL source; the only patch is to PhpRedis's Windows
+build file, to switch the extra features on.
 
 ## What is different from the PECL DLLs
 
@@ -23,8 +33,8 @@ build file, to switch the extra features on. Use it at your own risk (see [LICEN
 igbinary makes cached PHP values smaller and faster to (un)serialize, and compression
 shrinks them further. On a synthetic Laravel-style cache load, igbinary with Zstd level 1
 used about 89% less Redis memory than the default PHP serializer without compression and
-gave about a third more throughput. Measure with your own data before you change
-production (see [Tests against Redis](#tests-against-redis)).
+gave about a third more throughput on one test PC. These numbers are not a promise for
+your data or hardware; measure with your own (see [Tests against Redis](#tests-against-redis)).
 
 The json and msgpack serializers are not included (PhpRedis's Windows build has no switch for them).
 
@@ -194,8 +204,9 @@ PHP 8.6 is built with Visual Studio 2026 ("vs18") and needs those build tools in
 
 There are no GitHub Actions workflows: builds run locally only.
 
-## Licence
+## Licence and disclaimer
 
-The scripts, tests and documentation here are under the [Apache License 2.0](LICENSE).
+Provided "as is", with no warranty and no liability (see the warning at the top and
+sections 7 and 8 of the licence). The scripts, tests and documentation here are under the [Apache License 2.0](LICENSE).
 The patch and the built DLLs carry the licences of the code they come from; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Security issues: see [SECURITY.md](SECURITY.md).
