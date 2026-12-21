@@ -157,7 +157,6 @@ try {
     ini_set('session.save_handler', 'redis');
     ini_set('session.save_path', "tcp://$host:$port?database=$db&prefix=" . PREFIX . 'sess:');
     ini_set('session.use_cookies', '0');
-    ini_set('session.use_only_cookies', '0');
     ini_set('session.use_strict_mode', '0');
     ini_set('session.cache_limiter', '');
     if (extension_loaded('igbinary')) {
