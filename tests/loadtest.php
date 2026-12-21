@@ -276,7 +276,7 @@ $only = isset($opt['only']) ? array_map('intval', explode(',', (string)$opt['onl
 $quick = isset($opt['quick']);
 $port = (int)($opt['port'] ?? 6399);
 $win = PHP_OS_FAMILY === 'Windows';
-$root = dirname(__DIR__);                                    // E:\redis_build\php
+$root = dirname(__DIR__);                                    // <workspace>\php
 $redisDir = $opt['redis-dir'] ?? ($win ? dirname($root) . '\work\build-8.12.2\Redis-8.12.2-Windows-x64-msys2' : '/usr/bin');
 $exe = $win ? '.exe' : '';
 $serverExe = $redisDir . DIRECTORY_SEPARATOR . 'redis-server' . $exe;
@@ -287,7 +287,7 @@ $runDir = $logDir . DIRECTORY_SEPARATOR . $stamp;
 @mkdir($runDir, 0777, true);
 $D = fn(int $full, int $q) => $quick ? $q : $full;           // scenario seconds
 
-/** Our MSYS2 redis-server treats "E:/x" on its command line as relative; give it /cygdrive/e/x. */
+/** The MSYS2 redis-server treats "E:/x" on its command line as relative; give it /cygdrive/e/x. */
 function msysPath(string $p): string
 {
     $p = str_replace('\\', '/', $p);

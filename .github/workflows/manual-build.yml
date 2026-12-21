@@ -1,0 +1,246 @@
+name: Manual Build
+
+# Builds php_redis.dll and php_igbinary.dll (NTS and TS) on a GitHub-hosted
+# Windows runner with scripts/build-phpredis.ps1 and the pinned inputs in
+# toolchain/phpredis.lock, exactly as a local build does. Then it tests both
+# flavours against the Redis for Windows release named below, and, with
+# "Publish" ticked, attests and publishes them as a release.
+#
+# Started only by hand: Actions > Manual Build > Run workflow. Nothing here
+# runs on push, pull request or a schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish the zips as a GitHub release (only from main)'
+        default: false
+        type: boolean
+      tag_name:
+        description: 'Release tag (empty = <phpredis>-php<php> from the lock, e.g. 6.3.0-php8.5.14)'
+        default: ''
+        type: string
+      make_latest:
+        description: 'Mark as Latest release'
+        default: true
+        type: boolean
+      prerelease:
+        description: 'Mark as Pre-release'
+        default: false
+        type: boolean
+
+# One run at a time: a second one waits instead of racing the first for the tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The Redis the DLLs are tested against: a release of pveiga2/redis-windows.
+  # The SHA-256 is that zip's line in the release's SHA256SUMS.
+  TEST_REDIS_VERSION: '8.12.2'
+  TEST_REDIS_ZIP: 'Redis-8.12.2-Windows-x64-msys2.zip'
+  TEST_REDIS_SHA256: 'a880f86371582dae78d31fd7232a89e65d5e3c3399dc0dbabce0ef5a8beffc83'
+
+jobs:
+  build:
+    # windows-2022 has Visual Studio 2022 (cl.exe 19.4x = PHP's "vs17").
+    # windows-latest has Visual Studio 2026 ("vs18"), whose DLLs PHP 8.5 refuses.
+    runs-on: windows-2022
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.info.outputs.tag }}
+      title: ${{ steps.info.outputs.title }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Release name and checks
+        id: info
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_INPUT: ${{ inputs.tag_name }}
+          PUBLISH: ${{ inputs.publish_release }}
+        run: |
+          $lock = Get-Content -LiteralPath toolchain/phpredis.lock
+          $php = (($lock | Where-Object { $_ -match '^php\s' } | Select-Object -First 1) -split '\s+')[1]
+          $redis = (($lock | Where-Object { $_ -match '^file\s+redis\s' } | Select-Object -First 1) -split '\s+')[2] -replace '^redis-', '' -replace '\.tgz$', ''
+          $igbinary = (($lock | Where-Object { $_ -match '^file\s+igbinary\s' } | Select-Object -First 1) -split '\s+')[2] -replace '^igbinary-', '' -replace '\.tgz$', ''
+          if (-not $php -or -not $redis -or -not $igbinary) { throw 'Cannot read the php, redis and igbinary versions from toolchain/phpredis.lock' }
+          $tag = if ($env:TAG_INPUT.Trim()) { $env:TAG_INPUT.Trim() } else { "$redis-php$php" }
+          if ($tag -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') { throw "Not a usable tag name: $tag" }
+          if ($env:PUBLISH -eq 'true') {
+            if ($env:GITHUB_REF -ne 'refs/heads/main') { throw "Publish only from main (this run is on $env:GITHUB_REF). Nothing was built." }
+            gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>$null
+            if ($LASTEXITCODE -eq 0) { throw "Tag $tag already exists. Type another tag name (for example $tag-2). Nothing was built." }
+            $global:LASTEXITCODE = 0
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "title=PhpRedis $redis with igbinary $igbinary for PHP $php x64 (NTS and TS)" >> $env:GITHUB_OUTPUT
+          Write-Host "Tag: $tag"
+
+      - name: Build (scripts/build-phpredis.ps1)
+        # Windows PowerShell 5.1, as on a PC that runs build-phpredis.bat.
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\scripts\build-phpredis.ps1 -Workspace "$env:RUNNER_TEMP\ws"
+
+      - name: Download the Redis to test against
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'test-redis'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir $env:TEST_REDIS_ZIP
+          Invoke-WebRequest -Uri "https://github.com/pveiga2/redis-windows/releases/download/$env:TEST_REDIS_VERSION/$env:TEST_REDIS_ZIP" -OutFile $zip
+          $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne $env:TEST_REDIS_SHA256) { throw "$env:TEST_REDIS_ZIP has SHA-256 $sha, expected $env:TEST_REDIS_SHA256" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $server = Get-ChildItem -LiteralPath $dir -Recurse -Filter redis-server.exe | Select-Object -First 1
+          if (-not $server) { throw "No redis-server.exe in $env:TEST_REDIS_ZIP" }
+          "TEST_REDIS_SERVER=$($server.FullName)" >> $env:GITHUB_ENV
+
+      - name: Test both flavours against Redis (tests/smoke.php)
+        shell: pwsh
+        run: |
+          # A temporary Redis on a spare port, no persistence; stopped at the end.
+          $port = 6399
+          $redis = Start-Process -FilePath $env:TEST_REDIS_SERVER -ArgumentList '--port', $port, '--bind', '127.0.0.1', '--save', '""', '--appendonly', 'no' -PassThru -NoNewWindow
+          try {
+            $up = $false
+            for ($i = 0; $i -lt 50 -and -not $up; $i++) {
+              Start-Sleep -Milliseconds 200
+              try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', $port); $c.Close(); $up = $true } catch { }
+            }
+            if (-not $up) { throw "redis-server did not start on port $port" }
+            $failed = @()
+            foreach ($fl in 'nts', 'ts') {
+              $php = Get-ChildItem -Path "$env:RUNNER_TEMP\ws\work\phpredis-*\$fl\php\php.exe" | Select-Object -First 1
+              if (-not $php) { throw "No $fl php.exe from the build" }
+              Write-Host "::group::$($fl.ToUpper()) against Redis $env:TEST_REDIS_VERSION"
+              & $php.FullName -n -d "extension_dir=$($php.DirectoryName)\ext" -d extension=igbinary -d extension=redis tests/smoke.php "--port=$port"
+              $code = $LASTEXITCODE
+              Write-Host '::endgroup::'
+              if ($code -ne 0) { $failed += $fl }
+            }
+            if ($failed) { throw "Smoke test failed for: $($failed -join ', ')" }
+          } finally {
+            if (-not $redis.HasExited) { Stop-Process -Id $redis.Id -Force }
+          }
+
+      - name: Collect the results
+        shell: pwsh
+        run: |
+          $dist = Get-ChildItem -Path "$env:RUNNER_TEMP\ws\work\phpredis-*\dist" -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Path (Join-Path $dist.FullName '*') -Destination dist -Recurse
+          Get-ChildItem -LiteralPath dist -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path dist).Path.Length + 1) }
+          Get-Content dist/SHA256SUMS
+
+      - name: Upload the DLLs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phpredis-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # GitHub build provenance for every file in SHA256SUMS (both zips and the DLLs
+  # in them): proves each was built by this workflow from a given commit.
+  # Check with `gh attestation verify <file> --repo <owner>/<repo>`.
+  attest:
+    needs: build
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download the DLLs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phpredis-dist
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS
+
+  release:
+    needs: [build, attest]
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the DLLs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phpredis-dist
+          path: dist
+
+      - name: Write the release notes
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # Backticks in single quotes are Markdown, not command substitution.
+          # shellcheck disable=SC2016
+          {
+            echo '> [!WARNING]'
+            echo '> Provided "as is", without warranties or conditions of any kind, and without liability for any damage, as set out in sections 7 and 8 of the Apache License 2.0. No claim is made that these DLLs are suitable for production or any other particular use; whether and where you use them is your decision and responsibility. There is no support commitment.'
+            echo
+            echo "Windows x64 builds of PhpRedis and igbinary for the official PHP for Windows, with igbinary and LZF, LZ4 and Zstd compression switched on."
+            echo
+            echo "- Built on a GitHub-hosted Windows runner by \`scripts/build-phpredis.ps1\` from commit \`$GITHUB_SHA\`, with every download pinned by SHA-256 in \`toolchain/phpredis.lock\`. Run: $SERVER_URL/$REPO/actions/runs/$RUN_ID (its log may be deleted later; the build provenance check below stays valid)."
+            echo "- Each flavour was loaded into the official php.exe of the same flavour and checked (\`scripts/selfcheck.php\`), then tested against Redis $TEST_REDIS_VERSION for Windows (\`tests/smoke.php\`): every serializer and compressor, locks, transactions and sessions."
+            echo "- \`php_igbinary.dll\` must be loaded before \`php_redis.dll\` (\`extension=igbinary\`, then \`extension=redis\`)."
+            echo
+            echo '## Build details'
+            for f in dist/*/BUILDINFO.txt; do
+              echo
+              echo '```'
+              cat "$f"
+              echo '```'
+            done
+            echo
+            echo '## SHA-256'
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            echo '## Verifying this release'
+            echo
+            echo '1. Hashes: download `SHA256SUMS` next to the zips and run `sha256sum -c --ignore-missing SHA256SUMS` (or compare `Get-FileHash <file>` in PowerShell with the list above).'
+            echo "2. Build provenance: \`gh attestation verify <file> --repo $REPO\` proves the file was built by this repository's Manual Build workflow. Works for both zips and the DLLs in them."
+            echo "3. Maintainer signature, once \`SHA256SUMS.sig\` is attached:"
+            echo
+            echo '```'
+            echo "curl -s https://github.com/$OWNER.keys | sed 's/^/$OWNER /' > allowed_signers"
+            echo "ssh-keygen -Y verify -f allowed_signers -I $OWNER -n file -s SHA256SUMS.sig < SHA256SUMS"
+            echo '```'
+          } > release_body.md
+          cat release_body.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          TITLE: ${{ needs.build.outputs.title }}
+          MAKE_LATEST: ${{ inputs.make_latest }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --notes-file release_body.md --latest="$MAKE_LATEST")
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS "${args[@]}"
