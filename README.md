@@ -53,6 +53,8 @@ compiler (vs17). PHP refuses to load it otherwise.
 
 ## Downloads
 
+Releases are normally built by the [Manual Build](.github/workflows/manual-build.yml) workflow on a
+GitHub-hosted Windows runner, with the same script and pinned inputs as a local build.
 Each [release](https://github.com/pveiga2/phpredis-windows/releases) has:
 
 | File | What |
@@ -82,10 +84,15 @@ Each zip holds `php_redis.dll`, `php_igbinary.dll`, `php.ini-snippet.txt`,
    ssh-keygen -Y verify -f allowed_signers -I pveiga2 -n file -s SHA256SUMS.sig < SHA256SUMS
    ```
    It prints `Good "file" signature for pveiga2` when the file is genuine.
+3. **Build provenance.** With the [GitHub CLI](https://cli.github.com/):
+   ```
+   gh attestation verify php_redis-<...>.zip --repo pveiga2/phpredis-windows
+   ```
+   This proves the file was built by this repository's Manual Build workflow, and from
+   which commit. It works for both zips and the DLLs in them.
 
-There are no GitHub build attestations, because the DLLs are built locally and not by
-GitHub Actions. `BUILDINFO.txt` and the lock file say exactly what went in, so you can
-build the same versions yourself (see [Building](#building)).
+`BUILDINFO.txt` and the lock file say exactly what went in, so you can build the same
+versions yourself (see [Building](#building)).
 
 ## Installing
 
@@ -183,9 +190,18 @@ the same DLL bytes.
 
 ## Tests against Redis
 
-The scripts in [`tests/`](tests) check the DLLs against a running Redis. They expect a
-test PHP in `<workspace>\php` (the NTS PHP unpacked into `php-8.5.14-nts-Win32-vs17-x64\`,
-results in `logs\`).
+The scripts in [`tests/`](tests) check the DLLs against a running Redis.
+
+- `smoke.php`: a quick CLI check (a few seconds). Every serializer and compressor round
+  trip, counters and TTL, Laravel-style locks with the Lua release, MULTI/EXEC, pipelines,
+  sets, hashes, and PHP sessions through the `redis` session handler. Exit code 0 when all
+  pass. It writes only `smoke:*` keys and deletes them. The Manual Build workflow runs it
+  for both flavours against the Redis for Windows release named in the workflow
+  (`TEST_REDIS_*`, now 8.12.2). To run it yourself:
+  `php.exe -d extension=igbinary -d extension=redis tests\smoke.php --port=6379 --db=15`
+
+The other scripts expect a test PHP in `<workspace>\php` (the NTS PHP unpacked into
+`php-8.5.14-nts-Win32-vs17-x64\`, results in `logs\`).
 
 - `redis-test.php`: interactive page, copied to `<workspace>\php\www\` and served with `php -S 127.0.0.1:8085`. It checks Laravel cache behaviour (get/put, TTL, counters, locks, transactions, sets, SCAN, sessions) and benchmarks php and igbinary with no compression, LZF, LZ4 and Zstd. It can also benchmark copies of real keys from another database without changing them. It writes only `rbtest:*` keys in a test database (default 15) and deletes them afterwards. Each run is saved to `logs\redis-test\` with sizes and timings only.
 - `local-php\`: the test PHP setup. `php.ini` goes into the PHP folder; it is `php.ini-production` with Laravel extensions, OPcache, UTC, errors to `logs\php-errors.log`, and our two DLLs loaded by full path from the build's `dist` folder. Its paths are written for a workspace at `E:\redis_build`; change them to yours. `serve-phpinfo.bat` goes into `<workspace>\php\` and `index.php` (phpinfo) into `www\`.
@@ -202,7 +218,15 @@ A newer PHP 8.5.x needs the new zip and devel-pack hashes from PHP's
 [`sha256sum.txt`](https://windows.php.net/downloads/releases/sha256sum.txt).
 PHP 8.6 is built with Visual Studio 2026 ("vs18") and needs those build tools instead.
 
-There are no GitHub Actions workflows: builds run locally only.
+To build on GitHub instead of a PC, start **Actions > Manual Build > Run workflow**.
+It never starts by itself. Without "Publish" it builds, self-checks and smoke-tests both
+flavours and keeps the zips as a run artifact for 14 days. With "Publish" (only from
+`main`) it also attests them and creates a release, tagged `<phpredis>-php<php>` from the
+lock unless you type another tag. It uses the `windows-2022` runner, because that image
+has Visual Studio 2022; `windows-latest` has Visual Studio 2026, which PHP 8.5 refuses.
+The exact compiler version can differ slightly from a local build's, and `BUILDINFO.txt`
+records it. When a new Redis for Windows release comes out, update `TEST_REDIS_VERSION`,
+`TEST_REDIS_ZIP` and `TEST_REDIS_SHA256` in the workflow.
 
 ## Licence and disclaimer
 
