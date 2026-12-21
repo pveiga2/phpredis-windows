@@ -19,6 +19,7 @@
     5. Self-check: loads both DLLs into the matching official php.exe and runs
        scripts\selfcheck.php (no Redis server needed), lists the DLL imports.
     6. Packages one zip per flavour in ...\dist\ with both DLLs, licences,
+       THIRD-PARTY-NOTICES.txt,
        a php.ini snippet, BUILDINFO.txt and SHA256SUMS.
 
   Nothing is installed, no service, no firewall rule, no network server.
@@ -345,6 +346,8 @@ foreach ($fl in $Flavour) {
     Copy-Item -LiteralPath (Join-Path $fd 'lz4\lib\LICENSE') -Destination (Join-Path $pkg 'licenses\lz4-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $fd 'deps\LICENSE') -Destination (Join-Path $pkg 'licenses\zstd-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $fd 'deps\COPYING') -Destination (Join-Path $pkg 'licenses\zstd-COPYING.txt')
+    # Which licence covers which part, and the PHP License acknowledgement.
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD-PARTY-NOTICES.md') -Destination (Join-Path $pkg 'THIRD-PARTY-NOTICES.txt')
     Set-Content -LiteralPath (Join-Path $pkg 'php.ini-snippet.txt') -Encoding ASCII -Value @(
         '; Copy php_igbinary.dll and php_redis.dll into PHP''s ext folder, then add',
         '; these lines to php.ini. igbinary must be loaded before redis.',
