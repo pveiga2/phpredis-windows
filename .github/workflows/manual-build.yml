@@ -16,7 +16,7 @@ on:
         default: false
         type: boolean
       tag_name:
-        description: 'Release tag (empty = <phpredis>-php<php> from the lock, e.g. 6.3.0-php8.5.14)'
+        description: 'Release tag (empty = <phpredis>-php<PHP minor>-r<next build number>, e.g. 6.3.0-php8.5-r1)'
         default: ''
         type: string
       make_latest:
@@ -71,16 +71,25 @@ jobs:
           $redis = (($lock | Where-Object { $_ -match '^file\s+redis\s' } | Select-Object -First 1) -split '\s+')[2] -replace '^redis-', '' -replace '\.tgz$', ''
           $igbinary = (($lock | Where-Object { $_ -match '^file\s+igbinary\s' } | Select-Object -First 1) -split '\s+')[2] -replace '^igbinary-', '' -replace '\.tgz$', ''
           if (-not $php -or -not $redis -or -not $igbinary) { throw 'Cannot read the php, redis and igbinary versions from toolchain/phpredis.lock' }
-          $tag = if ($env:TAG_INPUT.Trim()) { $env:TAG_INPUT.Trim() } else { "$redis-php$php" }
+          # The DLLs load into any PHP of the same minor version, so the tag names
+          # PhpRedis, the PHP minor version and a build number. The number goes up
+          # with every release of that pair (a new igbinary, LZ4, Zstd or PHP
+          # patch release), so a higher -rN is always the newer build.
+          $phpMinor = ($php -split '\.')[0..1] -join '.'
+          $prefix = "$redis-php$phpMinor-r"
+          $refs = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$prefix" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot list the existing tags' }
+          $last = @($refs | ForEach-Object { if ($_.ref -match "^refs/tags/$([regex]::Escape($prefix))(\d+)$") { [int]$Matches[1] } } | Sort-Object)[-1]
+          $tag = if ($env:TAG_INPUT.Trim()) { $env:TAG_INPUT.Trim() } else { "$prefix$([int]$last + 1)" }
           if ($tag -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') { throw "Not a usable tag name: $tag" }
           if ($env:PUBLISH -eq 'true') {
             if ($env:GITHUB_REF -ne 'refs/heads/main') { throw "Publish only from main (this run is on $env:GITHUB_REF). Nothing was built." }
             gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>$null
-            if ($LASTEXITCODE -eq 0) { throw "Tag $tag already exists. Type another tag name (for example $tag-2). Nothing was built." }
+            if ($LASTEXITCODE -eq 0) { throw "Tag $tag already exists. Leave the tag box empty for the next build number, or type another tag. Nothing was built." }
             $global:LASTEXITCODE = 0
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
-          "title=PhpRedis $redis with igbinary $igbinary for PHP $php x64 (NTS and TS)" >> $env:GITHUB_OUTPUT
+          "title=PhpRedis $redis with igbinary $igbinary for PHP $phpMinor x64 (NTS and TS), build $($tag -replace '^.*-r(?=\d+$)', 'r')" >> $env:GITHUB_OUTPUT
           Write-Host "Tag: $tag"
 
       - name: Build (scripts/build-phpredis.ps1)
