@@ -53,6 +53,12 @@ compiler (vs17). PHP refuses to load it otherwise.
 
 ## Downloads
 
+Releases are tagged `<PhpRedis version>-php<PHP minor version>-r<build>`, for example
+`6.3.0-php8.5-r1`. The DLLs load into any PHP of that minor version (8.5.x). The build
+number goes up with every rebuild for the same pair, for example for a new igbinary, LZ4 or
+Zstd, so a higher `r` is always newer. The release title and notes list every component's
+version, and the DLLs report their own upstream versions (`php --ri redis`).
+
 Releases are normally built by the [Manual Build](.github/workflows/manual-build.yml) workflow on a
 GitHub-hosted Windows runner, with the same script and pinned inputs as a local build.
 Each [release](https://github.com/pveiga2/phpredis-windows/releases) has:
@@ -221,8 +227,7 @@ PHP 8.6 is built with Visual Studio 2026 ("vs18") and needs those build tools in
 To build on GitHub instead of a PC, start **Actions > Manual Build > Run workflow**.
 It never starts by itself. Without "Publish" it builds, self-checks and smoke-tests both
 flavours and keeps the zips as a run artifact for 14 days. With "Publish" (only from
-`main`) it also attests them and creates a release, tagged `<phpredis>-php<php>` from the
-lock unless you type another tag. It uses the `windows-2022` runner, because that image
+`main`) it also attests them and creates a release. It uses the `windows-2022` runner, because that image
 has Visual Studio 2022; `windows-latest` has Visual Studio 2026, which PHP 8.5 refuses.
 The exact compiler version can differ slightly from a local build's, and `BUILDINFO.txt`
 records it. When a new Redis for Windows release comes out, update `TEST_REDIS_VERSION`,
