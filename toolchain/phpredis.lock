@@ -1,5 +1,6 @@
 # Pinned inputs of the PhpRedis build (scripts/build-phpredis.ps1).
-# Every download is checked by SHA-256 before use; change versions only here.
+# Every download is checked by SHA-256, every source by commit and tree hash,
+# before use; change versions only here.
 #
 # php <version> <compiler>        PHP line the DLLs are built for. The compiler is
 #                                 PHP's own name for it: vs17 = Visual Studio 2022.
@@ -14,8 +15,6 @@
 #   php-nts / php-ts              Official PHP zips (runtime for the self-check
 #                                 and the tests). sha256 = PHP's sha256sum.txt.
 #   devel-nts / devel-ts          Matching devel packs (headers, php8(ts).lib, phpize).
-#   redis                         PhpRedis release tarball from PECL (includes liblzf).
-#   igbinary                      igbinary release tarball from PECL.
 #   lz4                           lz4 release tarball (only lib\lz4*.c/h are used).
 #   zstd                          libzstd built by the PHP project for vs17 x64
 #                                 (static libzstd_a.lib), from PHP's SDK deps.
@@ -23,6 +22,17 @@
 #   PHP SDK (php-sdk-binary-tools) archive of a tag. GitHub makes the zip on
 #   request, so it is checked file by file against <manifest> (sha256 of every
 #   file at <commit>), and nothing else may be in it.
+# git <id> <url> <tag> <commit> <tree-sha256>
+#   Source code taken straight from the project's GitHub repository at <commit>
+#   (git archive, so files marked export-ignore are left out, LF line endings).
+#   <tag> must still point to <commit> on GitHub ("-" = no tag). <tree-sha256>
+#   is the SHA-256 of the sorted lines "<sha256 of file>  <path>\n" of every
+#   exported file, so the build sees exactly these bytes.
+#   redis                         PhpRedis; the tag is its version.
+#   igbinary                      igbinary; the tag is its version.
+#   liblzf                        LZF library, a git submodule of PhpRedis.
+# submodule <parent> <path> <id>  <path> in <parent> is a submodule: its pinned
+#                                 commit must equal <id>'s, and <id> is copied there.
 # patch <file> <applies-to>       Our patches, applied with the SDK's patch.exe.
 
 php 8.5.14 vs17
@@ -33,10 +43,13 @@ file php-nts php-8.5.14-nts-Win32-vs17-x64.zip 4cebe0d74f4945e2713062466d5d7cd32
 file php-ts php-8.5.14-Win32-vs17-x64.zip 4240f63b893efe5c1096a943ad15f2086423e6a72337d8087d33255b8fcc00c3 https://downloads.php.net/~windows/releases/php-8.5.14-Win32-vs17-x64.zip
 file devel-nts php-devel-pack-8.5.14-nts-Win32-vs17-x64.zip cc000cf49743fb548661a0a837bb21be41004a14c94ac84171db53831994c9a2 https://downloads.php.net/~windows/releases/php-devel-pack-8.5.14-nts-Win32-vs17-x64.zip
 file devel-ts php-devel-pack-8.5.14-Win32-vs17-x64.zip da2d07e48b939ce5a4623a5a938a7347abc7a869b402271f9c564d793494bb0e https://downloads.php.net/~windows/releases/php-devel-pack-8.5.14-Win32-vs17-x64.zip
-file redis redis-6.3.0.tgz 0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5 https://pecl.php.net/get/redis-6.3.0.tgz
-file igbinary igbinary-3.2.17RC1.tgz 91da821443db125282a6aea039f24588dd28ff5d71e8187f6ecc41165bceafbc https://pecl.php.net/get/igbinary-3.2.17RC1.tgz
 file lz4 lz4-1.11.1.tar.gz 683fed08a844ad012196381e40badf80c0bbe4962959761416d41c9e67d77ec7 https://github.com/lz4/lz4/releases/download/v1.11.1/lz4-1.11.1.tar.gz
 file zstd libzstd-1.6.0-vs17-x64.zip c8df67708addb4e03a53814a8d1c92e6ff14b06a3241ac1cb5ecf6752fbb6267 https://downloads.php.net/~windows/php-sdk/deps/vs17/x64/libzstd-1.6.0-vs17-x64.zip
+
+git redis https://github.com/phpredis/phpredis.git 6.3.0 df4fab2de7fc327c54c94a13af2b9542e4fbd720 2ee7264ac1d8eb290e8d9be56d4ff7ee4b80d570b201bfc95195124e4e2a3991
+git igbinary https://github.com/igbinary/igbinary.git 3.2.17RC1 edda7101adf583df047d028a154abf3bf04ced61 edeacbb70b6910e670e59152cc126b8b7ffc57df6cea17074a82c0f74fcc7150
+git liblzf https://github.com/nemequ/liblzf.git - fb25820c3c0aeafd127956ae6c115063b47e459a 8cdda8e9b6e31737ac0d2e3530c2739422e6771412e7c9ab2b10f0549a62c16c
+submodule redis liblzf liblzf
 
 sdk php-sdk-2.9.0 81b356186db123ce9cd65149cee4683211a59ebd https://github.com/php/php-sdk-binary-tools/archive/refs/tags/php-sdk-2.9.0.zip toolchain/php-sdk-2.9.0.sha256
 

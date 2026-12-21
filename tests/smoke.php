@@ -1,14 +1,18 @@
 <?php
 /*
- * Smoke test of the PhpRedis + igbinary DLLs against a running Redis (CLI).
+ * Smoke test of the PhpRedis (and igbinary) DLLs against a running Redis (CLI).
  *
  *   php.exe -d extension=igbinary -d extension=redis smoke.php [--host=127.0.0.1] [--port=6379] [--db=15]
+ *   php.exe -d extension=redis smoke.php --no-igbinary [...]
+ *
+ * --no-igbinary tests the php_redis.dll built without igbinary: it expects no
+ * igbinary serializer and checks everything else with PHP's serializer.
  *
  * Takes a few seconds. Exit code 0 = every check passed, 1 = a check failed,
  * 2 = no connection. It writes only keys starting with "smoke:" in the chosen
  * database and deletes them at the end; it never flushes a database or
  * changes the server's configuration. The Manual Build workflow runs it with
- * both flavours against the Redis for Windows release named there.
+ * every zip against the Redis for Windows release named there.
  */
 declare(strict_types=1);
 
@@ -18,10 +22,11 @@ const PREFIX = 'smoke:';
 // hold all output until the end.
 ob_start();
 
-$opt = getopt('', ['host:', 'port:', 'db:']);
+$opt = getopt('', ['host:', 'port:', 'db:', 'no-igbinary']);
 $host = (string)($opt['host'] ?? '127.0.0.1');
 $port = (int)($opt['port'] ?? 6379);
 $db = (int)($opt['db'] ?? 15);
+$wantIgbinary = !isset($opt['no-igbinary']);
 $failed = 0;
 
 function check(string $what, bool $ok, string $detail = ''): void
@@ -72,7 +77,11 @@ $value = [
 
 $codecs = ['php + none' => [Redis::SERIALIZER_PHP, Redis::COMPRESSION_NONE, 0]];
 $hasIgbinary = defined('Redis::SERIALIZER_IGBINARY');
-check('igbinary serializer available', $hasIgbinary);
+if ($wantIgbinary) {
+    check('igbinary serializer available', $hasIgbinary);
+} else {
+    check('no igbinary serializer (build without igbinary)', !$hasIgbinary);
+}
 $compressors = ['lzf' => 'COMPRESSION_LZF', 'lz4' => 'COMPRESSION_LZ4', 'zstd' => 'COMPRESSION_ZSTD'];
 foreach ($compressors as $name => $const) {
     $ok = defined("Redis::$const");
@@ -119,17 +128,18 @@ try {
     }
 
     // A value written compressed must not read back as plain data without it.
-    if ($hasIgbinary && defined('Redis::COMPRESSION_ZSTD')) {
-        $w = connect($host, $port, $db, [Redis::OPT_SERIALIZER => Redis::SERIALIZER_IGBINARY, Redis::OPT_COMPRESSION => Redis::COMPRESSION_ZSTD]);
+    if (defined('Redis::COMPRESSION_ZSTD')) {
+        $serializer = $hasIgbinary ? Redis::SERIALIZER_IGBINARY : Redis::SERIALIZER_PHP;
+        $w = connect($host, $port, $db, [Redis::OPT_SERIALIZER => $serializer, Redis::OPT_COMPRESSION => Redis::COMPRESSION_ZSTD]);
         $w->set(PREFIX . 'mismatch', $value);
-        $plain = connect($host, $port, $db);
-        check('compressed value is not plain igbinary', !is_array($plain->get(PREFIX . 'mismatch')));
+        $plain = connect($host, $port, $db, [Redis::OPT_SERIALIZER => $serializer]);
+        check('compressed value is not readable without compression', !is_array($plain->get(PREFIX . 'mismatch')));
         $w->close();
         $plain->close();
     }
 
     // ------------------------------------------------------------ what Laravel's cache, locks and rate limiter use
-    $r = connect($host, $port, $db, $hasIgbinary ? [Redis::OPT_SERIALIZER => Redis::SERIALIZER_IGBINARY] : []);
+    $r = connect($host, $port, $db, [Redis::OPT_SERIALIZER => $hasIgbinary ? Redis::SERIALIZER_IGBINARY : Redis::SERIALIZER_PHP]);
     $plain = connect($host, $port, $db);
     $plain->del(PREFIX . 'counter');
     check('incrBy', $plain->incrBy(PREFIX . 'counter', 5) === 5 && $plain->incr(PREFIX . 'counter') === 6);
